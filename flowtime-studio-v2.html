@@ -1,0 +1,1478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlowtimeStudio v2.0 - by zedsec_cyber_labs</title>
+    <meta name="description" content="Professional freestyle recording studio - Production ready with all optimizations">
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+                'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            background: linear-gradient(135deg, #0a0a0f 0%, #1a1a2e 100%);
+            min-height: 100vh;
+        }
+
+        .glow {
+            box-shadow: 0 0 20px rgba(147, 51, 234, 0.5);
+        }
+
+        .glow-green {
+            box-shadow: 0 0 20px rgba(34, 197, 94, 0.5);
+        }
+
+        .glow-red {
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.5);
+        }
+
+        canvas {
+            border-radius: 8px;
+        }
+
+        .metronome-flash {
+            animation: flash 0.1s ease-in-out;
+        }
+
+        @keyframes flash {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .lyrics-scroll {
+            scrollbar-width: thin;
+            scrollbar-color: #9333ea #1a1a2e;
+        }
+
+        .lyrics-scroll::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .lyrics-scroll::-webkit-scrollbar-track {
+            background: #1a1a2e;
+        }
+
+        .lyrics-scroll::-webkit-scrollbar-thumb {
+            background: #9333ea;
+            border-radius: 4px;
+        }
+
+        .control-button {
+            transition: all 0.2s ease;
+        }
+
+        .control-button:hover:not(:disabled) {
+            transform: translateY(-2px);
+        }
+
+        .control-button:active:not(:disabled) {
+            transform: translateY(0);
+        }
+
+        .control-button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .waveform-container {
+            background: rgba(0, 0, 0, 0.3);
+            border: 2px solid rgba(147, 51, 234, 0.3);
+        }
+
+        .spinner {
+            border: 2px solid rgba(147, 51, 234, 0.3);
+            border-top: 2px solid #9333ea;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Focus visible for keyboard navigation */
+        *:focus-visible {
+            outline: 2px solid #9333ea;
+            outline-offset: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+        // ==============================================
+        // CONSTANTS - No more magic numbers!
+        // ==============================================
+        const AUDIO_CONFIG = {
+            FFT_SIZE: 2048,
+            METRONOME_FREQUENCY: 800,
+            METRONOME_GAIN: 0.3,
+            MS_PER_MINUTE: 60000,
+            METRONOME_SCHEDULE_AHEAD: 0.1, // seconds
+            METRONOME_INTERVAL: 25, // ms
+            WAVEFORM_LINE_WIDTH: 2,
+            MAX_TIMESTAMP_LENGTH: 500,
+            CANVAS_WIDTH: 800,
+            CANVAS_HEIGHT: 200,
+            MAX_FILE_SIZE: 100 * 1024 * 1024, // 100MB
+            VALID_AUDIO_TYPES: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp3', 'audio/webm', 'audio/mp4'],
+            VALID_AUDIO_EXTENSIONS: /\.(mp3|wav|ogg|webm|m4a|mp4)$/i
+        };
+
+        const MESSAGES = {
+            microphoneError: 'Could not access microphone. Please check your browser permissions.',
+            microphonePermissionDenied: 'Microphone access denied. Please enable it in your browser settings.',
+            playbackError: 'Could not play recording. Please try again.',
+            invalidFileType: 'Please upload a valid audio file (MP3, WAV, OGG, WebM, or M4A).',
+            fileTooLarge: `File is too large. Please upload a file smaller than ${AUDIO_CONFIG.MAX_FILE_SIZE / (1024 * 1024)}MB.`,
+            downloadError: 'Could not download recording. Please try again or check browser permissions.',
+            audioContextError: 'Audio system initialization failed. This browser may not support all features.',
+            audioContextSuspended: 'Audio is paused. Click to activate.',
+            recordingInProgress: 'Recording in progress...',
+            stopRecordingFirst: 'Please stop recording first.',
+            noRecordingAvailable: 'No recording available to play.'
+        };
+
+        const KEYBOARD_SHORTCUTS = {
+            SPACE: 'Space',
+            KEY_R: 'KeyR',
+            KEY_T: 'KeyT',
+            KEY_M: 'KeyM',
+            KEY_S: 'KeyS'
+        };
+
+        // ==============================================
+        // UTILITY FUNCTIONS
+        // ==============================================
+        const sanitizeInput = (input, maxLength = AUDIO_CONFIG.MAX_TIMESTAMP_LENGTH) => {
+            if (!input) return '';
+            return input
+                .replace(/[<>]/g, '')
+                .trim()
+                .substring(0, maxLength);
+        };
+
+        const generateUniqueId = () => {
+            return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+        };
+
+        const logError = (context, error) => {
+            console.error(`[FlowtimeStudio - ${context}]`, error);
+        };
+
+        const validateAudioFile = (file) => {
+            if (!file) return { valid: false, error: 'No file provided' };
+            
+            // Check file type
+            const isValidType = AUDIO_CONFIG.VALID_AUDIO_TYPES.includes(file.type) || 
+                               AUDIO_CONFIG.VALID_AUDIO_EXTENSIONS.test(file.name);
+            if (!isValidType) {
+                return { valid: false, error: MESSAGES.invalidFileType };
+            }
+            
+            // Check file size
+            if (file.size > AUDIO_CONFIG.MAX_FILE_SIZE) {
+                return { valid: false, error: MESSAGES.fileTooLarge };
+            }
+            
+            return { valid: true };
+        };
+
+        // ==============================================
+        // CUSTOM HOOKS
+        // ==============================================
+
+        // Hook for managing URL objects with automatic cleanup
+        const useObjectURL = () => {
+            const urlRef = useRef(null);
+
+            const createURL = useCallback((blob) => {
+                // Revoke previous URL
+                if (urlRef.current) {
+                    URL.revokeObjectURL(urlRef.current);
+                }
+                
+                const url = URL.createObjectURL(blob);
+                urlRef.current = url;
+                return url;
+            }, []);
+
+            const revokeURL = useCallback(() => {
+                if (urlRef.current) {
+                    URL.revokeObjectURL(urlRef.current);
+                    urlRef.current = null;
+                }
+            }, []);
+
+            // Cleanup on unmount
+            useEffect(() => {
+                return () => {
+                    if (urlRef.current) {
+                        URL.revokeObjectURL(urlRef.current);
+                    }
+                };
+            }, []);
+
+            return { createURL, revokeURL };
+        };
+
+        // Hook for audio context management
+        const useAudioContext = () => {
+            const audioContextRef = useRef(null);
+            const [isReady, setIsReady] = useState(false);
+            const [error, setError] = useState(null);
+
+            useEffect(() => {
+                const initAudioContext = async () => {
+                    try {
+                        audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
+                        
+                        // Resume if suspended (required for iOS)
+                        if (audioContextRef.current.state === 'suspended') {
+                            await audioContextRef.current.resume();
+                        }
+                        
+                        setIsReady(true);
+                    } catch (err) {
+                        logError('AudioContext Init', err);
+                        setError(MESSAGES.audioContextError);
+                    }
+                };
+
+                initAudioContext();
+
+                return () => {
+                    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+                        audioContextRef.current.close();
+                    }
+                };
+            }, []);
+
+            const resumeContext = useCallback(async () => {
+                if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+                    try {
+                        await audioContextRef.current.resume();
+                    } catch (err) {
+                        logError('AudioContext Resume', err);
+                    }
+                }
+            }, []);
+
+            return { audioContext: audioContextRef.current, isReady, error, resumeContext };
+        };
+
+        // Hook for precision metronome using Web Audio API
+        const useMetronome = (audioContext, bpm, isActive) => {
+            const [beatFlash, setBeatFlash] = useState(false);
+            const nextNoteTimeRef = useRef(0);
+            const timerIdRef = useRef(null);
+
+            const scheduleNote = useCallback(() => {
+                if (!audioContext || !isActive) return;
+
+                const interval = 60.0 / bpm;
+                
+                while (nextNoteTimeRef.current < audioContext.currentTime + AUDIO_CONFIG.METRONOME_SCHEDULE_AHEAD) {
+                    // Schedule audio
+                    const oscillator = audioContext.createOscillator();
+                    const gainNode = audioContext.createGain();
+                    
+                    oscillator.connect(gainNode);
+                    gainNode.connect(audioContext.destination);
+                    
+                    oscillator.frequency.value = AUDIO_CONFIG.METRONOME_FREQUENCY;
+                    oscillator.type = 'sine';
+                    
+                    gainNode.gain.setValueAtTime(AUDIO_CONFIG.METRONOME_GAIN, nextNoteTimeRef.current);
+                    gainNode.gain.exponentialRampToValueAtTime(0.01, nextNoteTimeRef.current + 0.1);
+                    
+                    oscillator.start(nextNoteTimeRef.current);
+                    oscillator.stop(nextNoteTimeRef.current + 0.1);
+                    
+                    // Visual feedback
+                    const delay = (nextNoteTimeRef.current - audioContext.currentTime) * 1000;
+                    setTimeout(() => {
+                        setBeatFlash(true);
+                        setTimeout(() => setBeatFlash(false), 100);
+                    }, Math.max(0, delay));
+                    
+                    nextNoteTimeRef.current += interval;
+                }
+                
+                timerIdRef.current = setTimeout(scheduleNote, AUDIO_CONFIG.METRONOME_INTERVAL);
+            }, [audioContext, bpm, isActive]);
+
+            useEffect(() => {
+                if (isActive && audioContext) {
+                    nextNoteTimeRef.current = audioContext.currentTime;
+                    scheduleNote();
+                } else {
+                    if (timerIdRef.current) {
+                        clearTimeout(timerIdRef.current);
+                    }
+                }
+
+                return () => {
+                    if (timerIdRef.current) {
+                        clearTimeout(timerIdRef.current);
+                    }
+                };
+            }, [isActive, audioContext, scheduleNote]);
+
+            return beatFlash;
+        };
+
+        // ==============================================
+        // MAIN COMPONENT
+        // ==============================================
+        function FlowtimeStudio() {
+            // Audio Context
+            const { audioContext, isReady: audioContextReady, error: audioContextError, resumeContext } = useAudioContext();
+            
+            // Core State
+            const [isRecording, setIsRecording] = useState(false);
+            const [isPlaying, setIsPlaying] = useState(false);
+            const [isPaused, setIsPaused] = useState(false);
+            const [recordedBlob, setRecordedBlob] = useState(null);
+            const [recordingTime, setRecordingTime] = useState(0);
+            const [playbackTime, setPlaybackTime] = useState(0);
+            const [duration, setDuration] = useState(0);
+
+            // Loading States
+            const [isLoadingRecording, setIsLoadingRecording] = useState(false);
+            const [isLoadingPlayback, setIsLoadingPlayback] = useState(false);
+
+            // Audio Controls - Fixed to primitives instead of arrays
+            const [volume, setVolume] = useState(0.7);
+            const [playbackRate, setPlaybackRate] = useState(1.0);
+            
+            // Beat/Metronome
+            const [bpm, setBpm] = useState(90);
+            const [metronomeActive, setMetronomeActive] = useState(false);
+            
+            // Visualization
+            const [showWaveform, setShowWaveform] = useState(true);
+            
+            // Lyrics/Notes
+            const [lyrics, setLyrics] = useState('');
+            const [timestamps, setTimestamps] = useState([]);
+            
+            // Beat Track
+            const [beatFile, setBeatFile] = useState(null);
+            const [beatPlaying, setBeatPlaying] = useState(false);
+
+            // Refs
+            const mediaRecorderRef = useRef(null);
+            const audioStreamRef = useRef(null);
+            const mediaStreamSourceRef = useRef(null);
+            const analyserRef = useRef(null);
+            const canvasRef = useRef(null);
+            const animationRef = useRef(null);
+            const audioRef = useRef(null);
+            const beatAudioRef = useRef(null);
+            const recordingTimerRef = useRef(null);
+            const timestampIdCounterRef = useRef(0);
+
+            // URL management with automatic cleanup
+            const playbackURL = useObjectURL();
+            const beatURL = useObjectURL();
+
+            // Metronome with precision timing
+            const beatFlash = useMetronome(audioContext, bpm, metronomeActive);
+
+            // Memoized format time function
+            const formatTime = useCallback((seconds) => {
+                const mins = Math.floor(seconds / 60);
+                const secs = Math.floor(seconds % 60);
+                return `${mins}:${secs.toString().padStart(2, '0')}`;
+            }, []);
+
+            // Initialize analyser
+            useEffect(() => {
+                if (audioContext && audioContextReady) {
+                    analyserRef.current = audioContext.createAnalyser();
+                    analyserRef.current.fftSize = AUDIO_CONFIG.FFT_SIZE;
+                }
+            }, [audioContext, audioContextReady]);
+
+            // ==============================================
+            // RECORDING FUNCTIONS
+            // ==============================================
+            const startRecording = async () => {
+                if (isLoadingRecording || isRecording) return;
+                
+                setIsLoadingRecording(true);
+
+                try {
+                    // Resume audio context if needed
+                    await resumeContext();
+
+                    const stream = await navigator.mediaDevices.getUserMedia({ 
+                        audio: {
+                            echoCancellation: true,
+                            noiseSuppression: true,
+                            autoGainControl: true
+                        } 
+                    });
+                    audioStreamRef.current = stream;
+                    
+                    const mediaRecorder = new MediaRecorder(stream, {
+                        mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4'
+                    });
+                    mediaRecorderRef.current = mediaRecorder;
+                    
+                    const chunks = [];
+                    
+                    mediaRecorder.ondataavailable = (e) => {
+                        if (e.data.size > 0) {
+                            chunks.push(e.data);
+                        }
+                    };
+                    
+                    mediaRecorder.onstop = () => {
+                        const mimeType = mediaRecorder.mimeType || 'audio/webm';
+                        const blob = new Blob(chunks, { type: mimeType });
+                        setRecordedBlob(blob);
+                    };
+
+                    mediaRecorder.onerror = (error) => {
+                        logError('MediaRecorder', error);
+                        alert('Recording error occurred. Please try again.');
+                        stopRecording();
+                    };
+                    
+                    // Disconnect previous source if exists
+                    if (mediaStreamSourceRef.current) {
+                        mediaStreamSourceRef.current.disconnect();
+                    }
+                    
+                    // Connect for visualization
+                    if (audioContext && analyserRef.current) {
+                        const source = audioContext.createMediaStreamSource(stream);
+                        mediaStreamSourceRef.current = source;
+                        source.connect(analyserRef.current);
+                    }
+                    
+                    mediaRecorder.start();
+                    setIsRecording(true);
+                    setRecordingTime(0);
+                    
+                    // Start recording timer
+                    recordingTimerRef.current = setInterval(() => {
+                        setRecordingTime(prev => prev + 1);
+                    }, 1000);
+                    
+                } catch (error) {
+                    logError('Start Recording', error);
+                    
+                    if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+                        alert(MESSAGES.microphonePermissionDenied);
+                    } else {
+                        alert(MESSAGES.microphoneError);
+                    }
+                } finally {
+                    setIsLoadingRecording(false);
+                }
+            };
+
+            const stopRecording = useCallback(() => {
+                if (!isRecording) return;
+
+                // Set flag first
+                setIsRecording(false);
+                
+                // Stop recorder
+                if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+                    try {
+                        mediaRecorderRef.current.stop();
+                    } catch (error) {
+                        logError('Stop MediaRecorder', error);
+                    }
+                }
+                
+                // Disconnect source
+                if (mediaStreamSourceRef.current) {
+                    try {
+                        mediaStreamSourceRef.current.disconnect();
+                        mediaStreamSourceRef.current = null;
+                    } catch (error) {
+                        logError('Disconnect MediaStreamSource', error);
+                    }
+                }
+                
+                // Stop all tracks
+                if (audioStreamRef.current) {
+                    audioStreamRef.current.getTracks().forEach(track => {
+                        track.stop();
+                    });
+                    audioStreamRef.current = null;
+                }
+                
+                // Clear timer
+                if (recordingTimerRef.current) {
+                    clearInterval(recordingTimerRef.current);
+                    recordingTimerRef.current = null;
+                }
+            }, [isRecording]);
+
+            // ==============================================
+            // PLAYBACK FUNCTIONS
+            // ==============================================
+            const playRecording = async () => {
+                if (!recordedBlob) {
+                    alert(MESSAGES.noRecordingAvailable);
+                    return;
+                }
+                
+                if (isLoadingPlayback || isPlaying) return;
+                
+                setIsLoadingPlayback(true);
+
+                try {
+                    if (audioRef.current) {
+                        const url = playbackURL.createURL(recordedBlob);
+                        audioRef.current.src = url;
+                        
+                        await audioRef.current.play();
+                        setIsPlaying(true);
+                        setIsPaused(false);
+                    }
+                } catch (error) {
+                    logError('Play Recording', error);
+                    alert(MESSAGES.playbackError);
+                } finally {
+                    setIsLoadingPlayback(false);
+                }
+            };
+
+            const pausePlayback = useCallback(() => {
+                if (audioRef.current && isPlaying && !isPaused) {
+                    audioRef.current.pause();
+                    setIsPaused(true);
+                }
+            }, [isPlaying, isPaused]);
+
+            const resumePlayback = useCallback(async () => {
+                if (audioRef.current && isPaused) {
+                    try {
+                        await audioRef.current.play();
+                        setIsPaused(false);
+                    } catch (error) {
+                        logError('Resume Playback', error);
+                        alert(MESSAGES.playbackError);
+                    }
+                }
+            }, [isPaused]);
+
+            const stopPlayback = useCallback(() => {
+                if (audioRef.current) {
+                    audioRef.current.pause();
+                    audioRef.current.currentTime = 0;
+                    setIsPlaying(false);
+                    setIsPaused(false);
+                    setPlaybackTime(0);
+                }
+            }, []);
+
+            // ==============================================
+            // FILE MANAGEMENT
+            // ==============================================
+            const downloadRecording = useCallback(() => {
+                if (!recordedBlob) return;
+                
+                try {
+                    const url = URL.createObjectURL(recordedBlob);
+                    const a = document.createElement('a');
+                    document.body.appendChild(a);
+                    a.style.display = 'none';
+                    a.href = url;
+                    const extension = recordedBlob.type.includes('webm') ? 'webm' : 'mp4';
+                    a.download = `flowtime-recording-${new Date().getTime()}.${extension}`;
+                    
+                    a.click();
+                    
+                    // Cleanup
+                    setTimeout(() => {
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                    }, 100);
+                } catch (error) {
+                    logError('Download Recording', error);
+                    alert(MESSAGES.downloadError);
+                }
+            }, [recordedBlob]);
+
+            const uploadBeat = useCallback((e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                
+                // Validate file
+                const validation = validateAudioFile(file);
+                if (!validation.valid) {
+                    alert(validation.error);
+                    e.target.value = ''; // Reset input
+                    return;
+                }
+                
+                setBeatFile(file);
+                
+                const url = beatURL.createURL(file);
+                
+                if (beatAudioRef.current) {
+                    beatAudioRef.current.src = url;
+                }
+            }, [beatURL]);
+
+            const toggleBeatPlayback = useCallback(async () => {
+                if (!beatAudioRef.current) return;
+
+                try {
+                    if (beatPlaying) {
+                        beatAudioRef.current.pause();
+                        setBeatPlaying(false);
+                    } else {
+                        await beatAudioRef.current.play();
+                        setBeatPlaying(true);
+                    }
+                } catch (error) {
+                    logError('Beat Playback', error);
+                    alert('Could not play beat track. Please try uploading again.');
+                }
+            }, [beatPlaying]);
+
+            // ==============================================
+            // TIMESTAMP MANAGEMENT
+            // ==============================================
+            const addTimestamp = useCallback(() => {
+                if (!isRecording && !isPlaying) return;
+                
+                const time = isPlaying ? playbackTime : recordingTime;
+                const text = window.prompt('Enter note for this timestamp:');
+                
+                if (text && text.trim()) {
+                    const sanitizedText = sanitizeInput(text);
+                    setTimestamps(prev => [...prev, { 
+                        time, 
+                        text: sanitizedText, 
+                        id: generateUniqueId()
+                    }]);
+                }
+            }, [isRecording, isPlaying, playbackTime, recordingTime]);
+
+            const removeTimestamp = useCallback((id) => {
+                setTimestamps(prev => prev.filter(t => t.id !== id));
+            }, []);
+
+            const jumpToTimestamp = useCallback((time) => {
+                if (audioRef.current) {
+                    audioRef.current.currentTime = time;
+                    setPlaybackTime(time);
+                }
+            }, []);
+
+            const clearAllTimestamps = useCallback(() => {
+                if (timestamps.length > 0 && confirm('Clear all timestamps?')) {
+                    setTimestamps([]);
+                }
+            }, [timestamps.length]);
+
+            // ==============================================
+            // LYRICS MANAGEMENT
+            // ==============================================
+            const saveLyrics = useCallback(() => {
+                if (!lyrics.trim()) {
+                    alert('No lyrics to save.');
+                    return;
+                }
+
+                try {
+                    const blob = new Blob([lyrics], { type: 'text/plain' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    document.body.appendChild(a);
+                    a.style.display = 'none';
+                    a.href = url;
+                    a.download = `flowtime-lyrics-${new Date().getTime()}.txt`;
+                    a.click();
+                    
+                    setTimeout(() => {
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                    }, 100);
+                } catch (error) {
+                    logError('Save Lyrics', error);
+                    alert('Could not save lyrics. Please try again.');
+                }
+            }, [lyrics]);
+
+            const loadLyrics = useCallback(() => {
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = '.txt';
+                input.onchange = (e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                        const reader = new FileReader();
+                        reader.onload = (e) => {
+                            const content = e.target?.result;
+                            if (typeof content === 'string') {
+                                setLyrics(content);
+                            }
+                        };
+                        reader.onerror = () => {
+                            alert('Could not read file. Please try again.');
+                        };
+                        reader.readAsText(file);
+                    }
+                };
+                input.click();
+            }, []);
+
+            // ==============================================
+            // WAVEFORM VISUALIZATION
+            // ==============================================
+            useEffect(() => {
+                if (!showWaveform || !canvasRef.current || !analyserRef.current) return;
+
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                
+                if (!ctx) {
+                    console.warn('Canvas 2D context not available');
+                    return;
+                }
+                
+                const draw = () => {
+                    if (!analyserRef.current) return;
+                    
+                    const bufferLength = analyserRef.current.frequencyBinCount;
+                    const dataArray = new Uint8Array(bufferLength);
+                    
+                    analyserRef.current.getByteTimeDomainData(dataArray);
+                    
+                    ctx.fillStyle = 'rgb(10, 10, 15)';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    
+                    ctx.lineWidth = AUDIO_CONFIG.WAVEFORM_LINE_WIDTH;
+                    ctx.strokeStyle = 'rgb(147, 51, 234)';
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = 'rgb(147, 51, 234)';
+                    
+                    // Use Path2D for better performance
+                    const path = new Path2D();
+                    const sliceWidth = canvas.width / bufferLength;
+                    
+                    for (let i = 0; i < bufferLength; i++) {
+                        const v = dataArray[i] / 128.0;
+                        const y = v * canvas.height / 2;
+                        const x = i * sliceWidth;
+                        
+                        if (i === 0) {
+                            path.moveTo(x, y);
+                        } else {
+                            path.lineTo(x, y);
+                        }
+                    }
+                    
+                    path.lineTo(canvas.width, canvas.height / 2);
+                    ctx.stroke(path);
+                    
+                    animationRef.current = requestAnimationFrame(draw);
+                };
+                
+                if (isRecording || isPlaying) {
+                    draw();
+                }
+                
+                return () => {
+                    if (animationRef.current) {
+                        cancelAnimationFrame(animationRef.current);
+                    }
+                };
+            }, [isRecording, isPlaying, showWaveform]);
+
+            // ==============================================
+            // AUDIO ELEMENT EVENT HANDLERS
+            // ==============================================
+            useEffect(() => {
+                const audio = audioRef.current;
+                if (!audio) return;
+
+                const handleTimeUpdate = () => {
+                    setPlaybackTime(audio.currentTime);
+                };
+
+                const handleLoadedMetadata = () => {
+                    setDuration(audio.duration);
+                };
+
+                const handleEnded = () => {
+                    setIsPlaying(false);
+                    setIsPaused(false);
+                    setPlaybackTime(0);
+                };
+
+                const handleError = (e) => {
+                    logError('Audio Element', e);
+                    setIsPlaying(false);
+                    alert('Audio playback error occurred.');
+                };
+
+                audio.addEventListener('timeupdate', handleTimeUpdate);
+                audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+                audio.addEventListener('ended', handleEnded);
+                audio.addEventListener('error', handleError);
+
+                return () => {
+                    audio.removeEventListener('timeupdate', handleTimeUpdate);
+                    audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+                    audio.removeEventListener('ended', handleEnded);
+                    audio.removeEventListener('error', handleError);
+                };
+            }, []);
+
+            // Beat audio error handling
+            useEffect(() => {
+                const beatAudio = beatAudioRef.current;
+                if (!beatAudio) return;
+
+                const handleError = (e) => {
+                    logError('Beat Audio', e);
+                    setBeatPlaying(false);
+                    alert('Beat track error occurred. Please try uploading again.');
+                };
+
+                beatAudio.addEventListener('error', handleError);
+
+                return () => {
+                    beatAudio.removeEventListener('error', handleError);
+                };
+            }, []);
+
+            // Update Audio Volume
+            useEffect(() => {
+                if (audioRef.current) {
+                    audioRef.current.volume = volume;
+                }
+            }, [volume]);
+
+            // Update Playback Rate
+            useEffect(() => {
+                if (audioRef.current) {
+                    audioRef.current.playbackRate = playbackRate;
+                }
+            }, [playbackRate]);
+
+            // ==============================================
+            // KEYBOARD SHORTCUTS
+            // ==============================================
+            useEffect(() => {
+                const handleKeyPress = (e) => {
+                    // Don't trigger if typing in input/textarea
+                    if (e.target.matches('input, textarea')) return;
+
+                    switch (e.code) {
+                        case KEYBOARD_SHORTCUTS.SPACE:
+                            e.preventDefault();
+                            if (isPlaying && !isPaused) {
+                                pausePlayback();
+                            } else if (isPaused) {
+                                resumePlayback();
+                            } else if (recordedBlob) {
+                                playRecording();
+                            }
+                            break;
+                        
+                        case KEYBOARD_SHORTCUTS.KEY_R:
+                            if (e.ctrlKey || e.metaKey) {
+                                e.preventDefault();
+                                if (!isRecording) {
+                                    startRecording();
+                                } else {
+                                    stopRecording();
+                                }
+                            }
+                            break;
+                        
+                        case KEYBOARD_SHORTCUTS.KEY_T:
+                            if (e.ctrlKey || e.metaKey) {
+                                e.preventDefault();
+                                if (isRecording || isPlaying) {
+                                    addTimestamp();
+                                }
+                            }
+                            break;
+
+                        case KEYBOARD_SHORTCUTS.KEY_M:
+                            if (e.ctrlKey || e.metaKey) {
+                                e.preventDefault();
+                                setMetronomeActive(prev => !prev);
+                            }
+                            break;
+
+                        case KEYBOARD_SHORTCUTS.KEY_S:
+                            if (e.ctrlKey || e.metaKey) {
+                                e.preventDefault();
+                                if (recordedBlob) {
+                                    downloadRecording();
+                                }
+                            }
+                            break;
+                    }
+                };
+                
+                window.addEventListener('keydown', handleKeyPress);
+                return () => window.removeEventListener('keydown', handleKeyPress);
+            }, [isRecording, isPlaying, isPaused, recordedBlob, startRecording, stopRecording, 
+                pausePlayback, resumePlayback, playRecording, addTimestamp, downloadRecording]);
+
+            // ==============================================
+            // COMPUTED VALUES
+            // ==============================================
+            const wordCount = useMemo(() => {
+                return lyrics.split(/\s+/).filter(w => w).length;
+            }, [lyrics]);
+
+            const sortedTimestamps = useMemo(() => {
+                return [...timestamps].sort((a, b) => a.time - b.time);
+            }, [timestamps]);
+
+            // ==============================================
+            // RENDER
+            // ==============================================
+            return (
+                <div className="min-h-screen p-6">
+                    <div className="max-w-7xl mx-auto">
+                        {/* Header */}
+                        <div className="text-center mb-8">
+                            <h1 className="text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-600 mb-2">
+                                FlowtimeStudio
+                            </h1>
+                            <p className="text-gray-400 text-sm">by zedsec_cyber_labs</p>
+                            <p className="text-purple-300 mt-2">Professional Freestyle Recording Studio v2.0</p>
+                            
+                            {audioContextError && (
+                                <div className="mt-4 p-3 bg-red-900/30 border border-red-500/50 rounded-lg text-red-300 text-sm">
+                                    {audioContextError}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Keyboard Shortcuts Info */}
+                        <div className="mb-6 p-4 bg-gray-900/30 backdrop-blur-sm rounded-lg border border-purple-500/20">
+                            <details className="cursor-pointer">
+                                <summary className="text-purple-300 font-semibold text-sm">
+                                    ⌨️ Keyboard Shortcuts
+                                </summary>
+                                <div className="mt-2 grid grid-cols-2 md:grid-cols-3 gap-2 text-xs text-gray-400">
+                                    <div><kbd className="px-2 py-1 bg-gray-800 rounded">Space</kbd> Play/Pause</div>
+                                    <div><kbd className="px-2 py-1 bg-gray-800 rounded">Ctrl+R</kbd> Record/Stop</div>
+                                    <div><kbd className="px-2 py-1 bg-gray-800 rounded">Ctrl+T</kbd> Add Timestamp</div>
+                                    <div><kbd className="px-2 py-1 bg-gray-800 rounded">Ctrl+M</kbd> Toggle Metronome</div>
+                                    <div><kbd className="px-2 py-1 bg-gray-800 rounded">Ctrl+S</kbd> Save Recording</div>
+                                </div>
+                            </details>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            {/* Left Column - Main Controls */}
+                            <div className="lg:col-span-2 space-y-6">
+                                {/* Waveform Display */}
+                                {showWaveform && (
+                                    <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl p-6 border border-purple-500/30">
+                                        <div className="flex justify-between items-center mb-4">
+                                            <h2 className="text-xl font-semibold text-purple-300">Waveform</h2>
+                                            {beatFlash && (
+                                                <div className="w-4 h-4 rounded-full bg-purple-500 metronome-flash" 
+                                                     aria-label="Metronome beat indicator"></div>
+                                            )}
+                                        </div>
+                                        <div className="waveform-container rounded-lg overflow-hidden relative">
+                                            <canvas
+                                                ref={canvasRef}
+                                                width={AUDIO_CONFIG.CANVAS_WIDTH}
+                                                height={AUDIO_CONFIG.CANVAS_HEIGHT}
+                                                className="w-full"
+                                                aria-label="Audio waveform visualization"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Recording Controls */}
+                                <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl p-6 border border-purple-500/30">
+                                    <h2 className="text-xl font-semibold text-purple-300 mb-4">Recording</h2>
+                                    
+                                    {/* Timer Display */}
+                                    <div className="text-center mb-6">
+                                        <div className="text-4xl font-bold text-white mb-2" role="timer">
+                                            {isRecording ? formatTime(recordingTime) : formatTime(playbackTime)}
+                                        </div>
+                                        {duration > 0 && (
+                                            <div className="text-gray-400 text-sm">
+                                                Duration: {formatTime(duration)}
+                                            </div>
+                                        )}
+                                        {isRecording && (
+                                            <div className="text-red-400 text-sm mt-1 flex items-center justify-center gap-2">
+                                                <span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
+                                                {MESSAGES.recordingInProgress}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Main Control Buttons */}
+                                    <div className="flex justify-center gap-4 mb-6">
+                                        {!isRecording ? (
+                                            <button
+                                                onClick={startRecording}
+                                                disabled={isLoadingRecording || isPlaying}
+                                                className="control-button flex items-center gap-2 px-8 py-4 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold glow-red disabled:opacity-50"
+                                                aria-label="Start recording"
+                                            >
+                                                {isLoadingRecording ? (
+                                                    <>
+                                                        <div className="spinner"></div>
+                                                        Initializing...
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                            <circle cx="10" cy="10" r="6"/>
+                                                        </svg>
+                                                        Record
+                                                    </>
+                                                )}
+                                            </button>
+                                        ) : (
+                                            <button
+                                                onClick={stopRecording}
+                                                className="control-button flex items-center gap-2 px-8 py-4 bg-gray-700 hover:bg-gray-800 text-white rounded-lg font-semibold"
+                                                aria-label="Stop recording"
+                                            >
+                                                <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                    <rect x="6" y="6" width="8" height="8"/>
+                                                </svg>
+                                                Stop Recording
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {/* Playback Controls */}
+                                    {recordedBlob && (
+                                        <div className="space-y-4">
+                                            <div className="flex justify-center gap-3 flex-wrap">
+                                                {!isPlaying ? (
+                                                    <button
+                                                        onClick={playRecording}
+                                                        disabled={isLoadingPlayback || isRecording}
+                                                        className="control-button flex items-center gap-2 px-6 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold glow-green disabled:opacity-50"
+                                                        aria-label="Play recording"
+                                                    >
+                                                        {isLoadingPlayback ? (
+                                                            <>
+                                                                <div className="spinner"></div>
+                                                                Loading...
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                                    <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
+                                                                </svg>
+                                                                Play
+                                                            </>
+                                                        )}
+                                                    </button>
+                                                ) : !isPaused ? (
+                                                    <button
+                                                        onClick={pausePlayback}
+                                                        className="control-button flex items-center gap-2 px-6 py-3 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg font-semibold"
+                                                        aria-label="Pause playback"
+                                                    >
+                                                        <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                            <path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z"/>
+                                                        </svg>
+                                                        Pause
+                                                    </button>
+                                                ) : (
+                                                    <button
+                                                        onClick={resumePlayback}
+                                                        className="control-button flex items-center gap-2 px-6 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold glow-green"
+                                                        aria-label="Resume playback"
+                                                    >
+                                                        <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                            <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
+                                                        </svg>
+                                                        Resume
+                                                    </button>
+                                                )}
+                                                
+                                                <button
+                                                    onClick={stopPlayback}
+                                                    disabled={!isPlaying}
+                                                    className="control-button flex items-center gap-2 px-6 py-3 bg-gray-700 hover:bg-gray-800 text-white rounded-lg font-semibold disabled:opacity-50"
+                                                    aria-label="Stop playback"
+                                                >
+                                                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                        <rect x="5" y="5" width="10" height="10"/>
+                                                    </svg>
+                                                    Stop
+                                                </button>
+                                                
+                                                <button
+                                                    onClick={downloadRecording}
+                                                    className="control-button flex items-center gap-2 px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-semibold glow"
+                                                    aria-label="Download recording"
+                                                >
+                                                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                        <path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z"/>
+                                                        <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z"/>
+                                                    </svg>
+                                                    Download
+                                                </button>
+                                            </div>
+
+                                            {/* Progress Bar */}
+                                            <div className="w-full bg-gray-700 rounded-full h-2 overflow-hidden" role="progressbar" 
+                                                 aria-valuenow={duration > 0 ? Math.round((playbackTime / duration) * 100) : 0}
+                                                 aria-valuemin="0" aria-valuemax="100">
+                                                <div
+                                                    className="bg-purple-600 h-full transition-all duration-300"
+                                                    style={{ width: `${duration > 0 ? (playbackTime / duration) * 100 : 0}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <audio ref={audioRef} />
+                                </div>
+
+                                {/* Audio Controls */}
+                                <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl p-6 border border-purple-500/30">
+                                    <h2 className="text-xl font-semibold text-purple-300 mb-4">Audio Controls</h2>
+                                    
+                                    <div className="space-y-4">
+                                        {/* Volume Control */}
+                                        <div>
+                                            <label className="flex items-center justify-between text-sm text-gray-300 mb-2">
+                                                <span>Volume</span>
+                                                <span className="text-purple-400">{Math.round(volume * 100)}%</span>
+                                            </label>
+                                            <input
+                                                type="range"
+                                                min="0"
+                                                max="1"
+                                                step="0.01"
+                                                value={volume}
+                                                onChange={(e) => setVolume(parseFloat(e.target.value))}
+                                                className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-purple-600"
+                                                aria-label={`Volume control, currently at ${Math.round(volume * 100)} percent`}
+                                                aria-valuemin="0"
+                                                aria-valuemax="100"
+                                                aria-valuenow={Math.round(volume * 100)}
+                                            />
+                                        </div>
+
+                                        {/* Playback Speed */}
+                                        <div>
+                                            <label className="flex items-center justify-between text-sm text-gray-300 mb-2">
+                                                <span>Playback Speed</span>
+                                                <span className="text-purple-400">{playbackRate.toFixed(2)}x</span>
+                                            </label>
+                                            <input
+                                                type="range"
+                                                min="0.5"
+                                                max="2"
+                                                step="0.1"
+                                                value={playbackRate}
+                                                onChange={(e) => setPlaybackRate(parseFloat(e.target.value))}
+                                                className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-purple-600"
+                                                aria-label={`Playback speed control, currently at ${playbackRate.toFixed(2)}x`}
+                                                aria-valuemin="0.5"
+                                                aria-valuemax="2"
+                                                aria-valuenow={playbackRate}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Beat/Metronome */}
+                                <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl p-6 border border-purple-500/30">
+                                    <h2 className="text-xl font-semibold text-purple-300 mb-4">Beat & Metronome</h2>
+                                    
+                                    <div className="space-y-4">
+                                        {/* BPM Control */}
+                                        <div>
+                                            <label className="flex items-center justify-between text-sm text-gray-300 mb-2">
+                                                <span>BPM (Beats Per Minute)</span>
+                                                <span className="text-purple-400 text-lg font-bold">{bpm}</span>
+                                            </label>
+                                            <input
+                                                type="range"
+                                                min="40"
+                                                max="200"
+                                                value={bpm}
+                                                onChange={(e) => setBpm(parseInt(e.target.value))}
+                                                className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-purple-600"
+                                                aria-label={`BPM control, currently at ${bpm} beats per minute`}
+                                                aria-valuemin="40"
+                                                aria-valuemax="200"
+                                                aria-valuenow={bpm}
+                                            />
+                                        </div>
+
+                                        {/* Metronome Toggle */}
+                                        <button
+                                            onClick={() => setMetronomeActive(!metronomeActive)}
+                                            disabled={!audioContextReady}
+                                            className={`w-full control-button flex items-center justify-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all disabled:opacity-50 ${
+                                                metronomeActive
+                                                    ? 'bg-purple-600 hover:bg-purple-700 text-white glow'
+                                                    : 'bg-gray-700 hover:bg-gray-800 text-gray-300'
+                                            }`}
+                                            aria-label={metronomeActive ? 'Stop metronome' : 'Start metronome'}
+                                            aria-pressed={metronomeActive}
+                                        >
+                                            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                <path d="M10 2a8 8 0 100 16 8 8 0 000-16zm1 11H9V7h2v6z"/>
+                                            </svg>
+                                            {metronomeActive ? 'Stop Metronome' : 'Start Metronome'}
+                                        </button>
+
+                                        {/* Beat Upload */}
+                                        <div>
+                                            <label className="block text-sm text-gray-300 mb-2">Upload Beat Track</label>
+                                            <input
+                                                type="file"
+                                                accept="audio/*,.mp3,.wav,.ogg,.webm,.m4a,.mp4"
+                                                onChange={uploadBeat}
+                                                disabled={isRecording}
+                                                className="w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-purple-600 file:text-white hover:file:bg-purple-700 file:cursor-pointer disabled:opacity-50"
+                                                aria-label="Upload beat track audio file"
+                                            />
+                                        </div>
+
+                                        {/* Beat Playback Controls */}
+                                        {beatFile && (
+                                            <button
+                                                onClick={toggleBeatPlayback}
+                                                className={`w-full control-button flex items-center justify-center gap-2 px-6 py-3 rounded-lg font-semibold ${
+                                                    beatPlaying
+                                                        ? 'bg-green-600 hover:bg-green-700 text-white glow-green'
+                                                        : 'bg-gray-700 hover:bg-gray-800 text-gray-300'
+                                                }`}
+                                                aria-label={beatPlaying ? 'Stop beat track' : 'Play beat track'}
+                                                aria-pressed={beatPlaying}
+                                            >
+                                                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                    <path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
+                                                </svg>
+                                                {beatPlaying ? 'Stop Beat' : 'Play Beat'}
+                                            </button>
+                                        )}
+
+                                        <audio ref={beatAudioRef} loop />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Right Column - Lyrics & Timestamps */}
+                            <div className="space-y-6">
+                                {/* Lyrics/Notes Area */}
+                                <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl p-6 border border-purple-500/30">
+                                    <div className="flex items-center justify-between mb-4">
+                                        <h2 className="text-xl font-semibold text-purple-300">Lyrics & Notes</h2>
+                                        <button
+                                            onClick={addTimestamp}
+                                            disabled={!isRecording && !isPlaying}
+                                            className="text-sm px-3 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                                            aria-label="Add timestamp at current position"
+                                        >
+                                            + Timestamp
+                                        </button>
+                                    </div>
+                                    
+                                    <textarea
+                                        value={lyrics}
+                                        onChange={(e) => setLyrics(e.target.value)}
+                                        placeholder="Write your lyrics or notes here...&#10;&#10;Perfect for:&#10;• Freestyling ideas&#10;• Song lyrics&#10;• Recording notes&#10;• Creative flow"
+                                        className="w-full h-64 p-4 bg-gray-800/50 border border-purple-500/20 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 resize-none lyrics-scroll"
+                                        aria-label="Lyrics and notes text editor"
+                                    />
+
+                                    {/* Word Count */}
+                                    <div className="mt-2 text-sm text-gray-400 flex justify-between">
+                                        <span>{wordCount} words</span>
+                                        <span>{lyrics.length} characters</span>
+                                    </div>
+
+                                    {/* Save/Load Lyrics */}
+                                    <div className="mt-4 flex gap-2">
+                                        <button
+                                            onClick={saveLyrics}
+                                            className="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-semibold"
+                                            aria-label="Save lyrics to file"
+                                        >
+                                            Save Lyrics
+                                        </button>
+                                        <button
+                                            onClick={loadLyrics}
+                                            className="flex-1 px-4 py-2 bg-gray-700 hover:bg-gray-800 text-white rounded-lg text-sm font-semibold"
+                                            aria-label="Load lyrics from file"
+                                        >
+                                            Load Lyrics
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Timestamps */}
+                                <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl p-6 border border-purple-500/30">
+                                    <h2 className="text-xl font-semibold text-purple-300 mb-4">Timestamps</h2>
+                                    
+                                    {sortedTimestamps.length === 0 ? (
+                                        <p className="text-gray-500 text-sm text-center py-8">
+                                            No timestamps yet.<br/>
+                                            Click "+ Timestamp" while recording or playing.
+                                        </p>
+                                    ) : (
+                                        <div className="space-y-2 max-h-96 overflow-y-auto lyrics-scroll">
+                                            {sortedTimestamps.map((timestamp) => (
+                                                <div
+                                                    key={timestamp.id}
+                                                    className="bg-gray-800/50 rounded-lg p-3 border border-purple-500/20 hover:border-purple-500/40 transition-colors cursor-pointer"
+                                                    onClick={() => jumpToTimestamp(timestamp.time)}
+                                                    role="button"
+                                                    tabIndex={0}
+                                                    onKeyPress={(e) => {
+                                                        if (e.key === 'Enter') jumpToTimestamp(timestamp.time);
+                                                    }}
+                                                    aria-label={`Jump to timestamp at ${formatTime(timestamp.time)}: ${timestamp.text}`}
+                                                >
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <div className="flex-1">
+                                                            <div className="text-purple-400 font-mono text-sm mb-1">
+                                                                {formatTime(timestamp.time)}
+                                                            </div>
+                                                            <div className="text-gray-300 text-sm">
+                                                                {timestamp.text}
+                                                            </div>
+                                                        </div>
+                                                        <button
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                removeTimestamp(timestamp.id);
+                                                            }}
+                                                            className="text-red-400 hover:text-red-300 p-1"
+                                                            aria-label={`Delete timestamp at ${formatTime(timestamp.time)}`}
+                                                        >
+                                                            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                                                                <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd"/>
+                                                            </svg>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {sortedTimestamps.length > 0 && (
+                                        <button
+                                            onClick={clearAllTimestamps}
+                                            className="w-full mt-4 px-4 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded-lg text-sm font-semibold border border-red-600/20"
+                                            aria-label="Clear all timestamps"
+                                        >
+                                            Clear All Timestamps
+                                        </button>
+                                    )}
+                                </div>
+
+                                {/* Quick Stats */}
+                                <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl p-6 border border-purple-500/30">
+                                    <h2 className="text-xl font-semibold text-purple-300 mb-4">Session Stats</h2>
+                                    <div className="space-y-3">
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-400 text-sm">Recording Status</span>
+                                            <span className={`text-sm font-semibold ${isRecording ? 'text-red-400' : 'text-gray-500'}`}>
+                                                {isRecording ? '● REC' : 'Idle'}
+                                            </span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-400 text-sm">Has Recording</span>
+                                            <span className={`text-sm font-semibold ${recordedBlob ? 'text-green-400' : 'text-gray-500'}`}>
+                                                {recordedBlob ? '✓ Yes' : '✗ No'}
+                                            </span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-400 text-sm">Metronome</span>
+                                            <span className={`text-sm font-semibold ${metronomeActive ? 'text-purple-400' : 'text-gray-500'}`}>
+                                                {metronomeActive ? `${bpm} BPM` : 'Off'}
+                                            </span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-400 text-sm">Beat Track</span>
+                                            <span className={`text-sm font-semibold ${beatFile ? 'text-green-400' : 'text-gray-500'}`}>
+                                                {beatFile ? (beatPlaying ? '♪ Playing' : 'Loaded') : 'None'}
+                                            </span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-400 text-sm">Timestamps</span>
+                                            <span className="text-purple-400 text-sm font-semibold">
+                                                {timestamps.length}
+                                            </span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-400 text-sm">Word Count</span>
+                                            <span className="text-purple-400 text-sm font-semibold">
+                                                {wordCount}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Settings */}
+                                <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl p-6 border border-purple-500/30">
+                                    <h2 className="text-xl font-semibold text-purple-300 mb-4">Settings</h2>
+                                    <div className="space-y-3">
+                                        <label className="flex items-center justify-between cursor-pointer">
+                                            <span className="text-gray-300 text-sm">Show Waveform</span>
+                                            <input
+                                                type="checkbox"
+                                                checked={showWaveform}
+                                                onChange={(e) => setShowWaveform(e.target.checked)}
+                                                className="w-5 h-5 accent-purple-600"
+                                                aria-label="Toggle waveform visualization"
+                                            />
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Footer */}
+                        <div className="mt-8 text-center text-gray-500 text-sm">
+                            <p>© 2024 zedsec_cyber_labs | FlowtimeStudio v2.0 - Production Ready</p>
+                            <p className="mt-1">All Critical Fixes Applied | Professional Freestyle Recording Solution</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // Render the app
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<FlowtimeStudio />);
+    </script>
+</body>
+</html>

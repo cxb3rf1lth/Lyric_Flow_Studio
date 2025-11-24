@@ -1,0 +1,1524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlowtimeStudio v3.0 | Zedsec Cyber Labs</title>
+    
+    <!-- React & Dependencies -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    
+    <!-- YouTube Downloader (using client-side library) -->
+    <script src="https://cdn.jsdelivr.net/npm/ytdl-core@latest/dist/ytdl.min.js"></script>
+    
+    <style>
+        :root {
+            --primary: 239, 68, 68;  /* Red */
+            --bg-primary: 0, 0, 0;    /* Pure Black */
+            --bg-secondary: 17, 17, 17; /* Dark Grey */
+            --bg-tertiary: 31, 31, 31;  /* Grey */
+            --text-primary: 255, 255, 255;
+            --text-secondary: 156, 163, 175;
+            --accent: 220, 38, 38;      /* Deep Red */
+            --hover-red: 185, 28, 28;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: rgb(var(--bg-primary));
+            color: rgb(var(--text-primary));
+            overflow-x: hidden;
+        }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: rgba(var(--bg-tertiary), 0.5);
+            border-radius: 5px;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: rgba(var(--primary), 0.5);
+            border-radius: 5px;
+            transition: background 0.3s;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(var(--primary), 0.8);
+        }
+        
+        /* Glass Effects with Red Accent */
+        .glass {
+            background: rgba(var(--bg-secondary), 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(var(--primary), 0.1);
+        }
+        
+        .glass-dark {
+            background: rgba(var(--bg-tertiary), 0.9);
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(var(--primary), 0.15);
+        }
+        
+        /* Red Glow Effects */
+        .red-glow {
+            box-shadow: 
+                0 0 10px rgba(var(--primary), 0.3),
+                0 0 20px rgba(var(--primary), 0.2),
+                0 0 30px rgba(var(--primary), 0.1);
+        }
+        
+        .red-glow-intense {
+            box-shadow: 
+                0 0 20px rgba(var(--primary), 0.5),
+                0 0 40px rgba(var(--primary), 0.3),
+                0 0 60px rgba(var(--primary), 0.2);
+        }
+        
+        /* Button Styles */
+        .btn-primary {
+            background: linear-gradient(135deg, rgba(var(--primary), 0.9), rgba(var(--accent), 0.9));
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-weight: 600;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            border: 1px solid rgba(var(--primary), 0.3);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .btn-primary::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 0;
+            height: 0;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            transition: width 0.6s, height 0.6s;
+        }
+        
+        .btn-primary:hover::before {
+            width: 300px;
+            height: 300px;
+        }
+        
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 
+                0 10px 20px rgba(var(--primary), 0.3),
+                0 6px 6px rgba(var(--primary), 0.2);
+        }
+        
+        .btn-secondary {
+            background: transparent;
+            color: rgb(var(--text-primary));
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-weight: 500;
+            transition: all 0.3s;
+            border: 1px solid rgba(var(--primary), 0.3);
+        }
+        
+        .btn-secondary:hover {
+            background: rgba(var(--primary), 0.1);
+            border-color: rgba(var(--primary), 0.6);
+            transform: translateY(-1px);
+        }
+        
+        /* Advanced Waveform Container */
+        .waveform-timeline {
+            position: relative;
+            width: 100%;
+            height: 300px;
+            background: linear-gradient(180deg, 
+                rgba(var(--bg-tertiary), 0.3) 0%, 
+                rgba(var(--bg-secondary), 0.5) 100%);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid rgba(var(--primary), 0.1);
+        }
+        
+        .waveform-marker {
+            position: absolute;
+            width: 2px;
+            height: 100%;
+            background: rgba(var(--primary), 0.8);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .waveform-marker:hover {
+            background: rgba(var(--primary), 1);
+            box-shadow: 0 0 10px rgba(var(--primary), 0.6);
+        }
+        
+        .marker-tooltip {
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(var(--bg-tertiary), 0.95);
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid rgba(var(--primary), 0.3);
+            white-space: nowrap;
+            font-size: 12px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            margin-bottom: 5px;
+        }
+        
+        .waveform-marker:hover .marker-tooltip {
+            opacity: 1;
+        }
+        
+        /* Loading Spinner */
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(var(--primary), 0.1);
+            border-top: 3px solid rgba(var(--primary), 0.8);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        /* YouTube Downloader Styles */
+        .youtube-input {
+            background: rgba(var(--bg-tertiary), 0.5);
+            border: 1px solid rgba(var(--primary), 0.2);
+            padding: 12px 16px;
+            border-radius: 8px;
+            color: rgb(var(--text-primary));
+            width: 100%;
+            transition: all 0.3s;
+        }
+        
+        .youtube-input:focus {
+            outline: none;
+            border-color: rgba(var(--primary), 0.6);
+            background: rgba(var(--bg-tertiary), 0.8);
+            box-shadow: 0 0 0 3px rgba(var(--primary), 0.1);
+        }
+        
+        /* Speed Control Styles */
+        .speed-control {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px;
+            background: rgba(var(--bg-tertiary), 0.5);
+            border-radius: 8px;
+            border: 1px solid rgba(var(--primary), 0.1);
+        }
+        
+        .speed-badge {
+            background: rgba(var(--primary), 0.2);
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 14px;
+            font-weight: 600;
+            min-width: 60px;
+            text-align: center;
+        }
+        
+        /* Pulse Animation for Recording */
+        @keyframes pulse-red {
+            0%, 100% {
+                opacity: 1;
+                box-shadow: 0 0 20px rgba(var(--primary), 0.6);
+            }
+            50% {
+                opacity: 0.8;
+                box-shadow: 0 0 40px rgba(var(--primary), 0.9);
+            }
+        }
+        
+        .recording-pulse {
+            animation: pulse-red 2s ease-in-out infinite;
+        }
+        
+        /* Modal Styles */
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.9);
+            backdrop-filter: blur(5px);
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .modal-content {
+            background: rgb(var(--bg-secondary));
+            border-radius: 16px;
+            padding: 30px;
+            max-width: 600px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+            border: 1px solid rgba(var(--primary), 0.2);
+            box-shadow: 0 25px 50px -12px rgba(var(--primary), 0.3);
+        }
+        
+        /* Transitions */
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        /* Toggle Switch */
+        .toggle-switch {
+            position: relative;
+            width: 60px;
+            height: 30px;
+            background: rgba(var(--bg-tertiary), 0.8);
+            border-radius: 15px;
+            cursor: pointer;
+            transition: background 0.3s;
+            border: 1px solid rgba(var(--primary), 0.2);
+        }
+        
+        .toggle-switch.active {
+            background: linear-gradient(135deg, rgba(var(--primary), 0.8), rgba(var(--accent), 0.8));
+        }
+        
+        .toggle-switch::after {
+            content: '';
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            background: white;
+            border-radius: 50%;
+            top: 3px;
+            left: 3px;
+            transition: transform 0.3s;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+        
+        .toggle-switch.active::after {
+            transform: translateX(30px);
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback, useMemo } = React;
+        
+        // Icons Component
+        const Icon = ({ name, size = 20, color = 'currentColor', ...props }) => {
+            useEffect(() => {
+                lucide.createIcons();
+            }, []);
+            
+            return <i data-lucide={name} {...props} style={{ width: size, height: size, color }}></i>;
+        };
+        
+        // Enhanced Audio Engine with Playback Speed Control
+        class AudioEngine {
+            constructor() {
+                this.audioContext = null;
+                this.analyser = null;
+                this.source = null;
+                this.gainNode = null;
+                this.compressor = null;
+                this.limiter = null;
+                this.isInitialized = false;
+                this.mediaStream = null;
+                this.mediaRecorder = null;
+                this.recordedChunks = [];
+                this.isRecording = false;
+                this.isPaused = false;
+                this.beatAudioElement = null;
+                this.beatGainNode = null;
+                this.beatSource = null;
+                this.metronomeWorker = null;
+                this.visualizationAnimationId = null;
+                this.playbackRate = 1.0;
+            }
+            
+            async initialize() {
+                if (this.isInitialized) return;
+                
+                try {
+                    this.audioContext = new (window.AudioContext || window.webkitAudioContext)({
+                        latencyHint: 'interactive',
+                        sampleRate: 48000
+                    });
+                    
+                    if (this.audioContext.state === 'suspended') {
+                        await this.audioContext.resume();
+                    }
+                    
+                    this.analyser = this.audioContext.createAnalyser();
+                    this.analyser.fftSize = 2048;
+                    this.analyser.smoothingTimeConstant = 0.8;
+                    
+                    this.gainNode = this.audioContext.createGain();
+                    this.gainNode.gain.value = 1.0;
+                    
+                    this.compressor = this.audioContext.createDynamicsCompressor();
+                    this.compressor.threshold.value = -24;
+                    this.compressor.knee.value = 30;
+                    this.compressor.ratio.value = 12;
+                    this.compressor.attack.value = 0.003;
+                    this.compressor.release.value = 0.25;
+                    
+                    this.limiter = this.audioContext.createDynamicsCompressor();
+                    this.limiter.threshold.value = -3;
+                    this.limiter.knee.value = 0;
+                    this.limiter.ratio.value = 20;
+                    this.limiter.attack.value = 0.001;
+                    this.limiter.release.value = 0.01;
+                    
+                    this.initializeMetronomeWorker();
+                    
+                    this.isInitialized = true;
+                } catch (error) {
+                    console.error('Failed to initialize audio engine:', error);
+                    throw error;
+                }
+            }
+            
+            initializeMetronomeWorker() {
+                const workerCode = `
+                    let intervalId = null;
+                    let nextTickTime = 0;
+                    
+                    self.onmessage = function(e) {
+                        if (e.data.command === 'start') {
+                            const interval = 60000 / e.data.bpm;
+                            nextTickTime = performance.now();
+                            
+                            const tick = () => {
+                                const now = performance.now();
+                                const drift = now - nextTickTime;
+                                
+                                if (drift >= 0) {
+                                    self.postMessage({ type: 'tick' });
+                                    nextTickTime += interval;
+                                    
+                                    if (drift > interval) {
+                                        nextTickTime = now + interval;
+                                    }
+                                }
+                                
+                                intervalId = setTimeout(tick, Math.max(0, interval - drift));
+                            };
+                            
+                            tick();
+                        } else if (e.data.command === 'stop') {
+                            if (intervalId) {
+                                clearTimeout(intervalId);
+                                intervalId = null;
+                            }
+                        }
+                    };
+                `;
+                
+                const blob = new Blob([workerCode], { type: 'application/javascript' });
+                const workerUrl = URL.createObjectURL(blob);
+                this.metronomeWorker = new Worker(workerUrl);
+                URL.revokeObjectURL(workerUrl);
+            }
+            
+            async startRecording(stream) {
+                await this.initialize();
+                
+                this.mediaStream = stream;
+                this.source = this.audioContext.createMediaStreamSource(stream);
+                
+                this.source.connect(this.gainNode);
+                this.gainNode.connect(this.compressor);
+                this.compressor.connect(this.limiter);
+                this.limiter.connect(this.analyser);
+                
+                const options = {
+                    mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') 
+                        ? 'audio/webm;codecs=opus' 
+                        : 'audio/webm',
+                    audioBitsPerSecond: 128000
+                };
+                
+                this.mediaRecorder = new MediaRecorder(stream, options);
+                this.recordedChunks = [];
+                
+                this.mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        this.recordedChunks.push(event.data);
+                    }
+                };
+                
+                this.mediaRecorder.start(1000);
+                this.isRecording = true;
+                this.isPaused = false;
+            }
+            
+            pauseRecording() {
+                if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+                    this.mediaRecorder.pause();
+                    this.isPaused = true;
+                }
+            }
+            
+            resumeRecording() {
+                if (this.mediaRecorder && this.mediaRecorder.state === 'paused') {
+                    this.mediaRecorder.resume();
+                    this.isPaused = false;
+                }
+            }
+            
+            async stopRecording() {
+                return new Promise((resolve) => {
+                    if (this.mediaRecorder) {
+                        this.mediaRecorder.onstop = () => {
+                            const blob = new Blob(this.recordedChunks, { 
+                                type: this.mediaRecorder.mimeType 
+                            });
+                            
+                            this.cleanup();
+                            resolve(blob);
+                        };
+                        
+                        if (this.mediaRecorder.state !== 'inactive') {
+                            this.mediaRecorder.stop();
+                        }
+                    } else {
+                        resolve(null);
+                    }
+                });
+            }
+            
+            cleanup() {
+                if (this.visualizationAnimationId) {
+                    cancelAnimationFrame(this.visualizationAnimationId);
+                    this.visualizationAnimationId = null;
+                }
+                
+                if (this.mediaStream) {
+                    this.mediaStream.getTracks().forEach(track => track.stop());
+                    this.mediaStream = null;
+                }
+                
+                if (this.source) {
+                    this.source.disconnect();
+                    this.source = null;
+                }
+                
+                if (this.metronomeWorker) {
+                    this.metronomeWorker.postMessage({ command: 'stop' });
+                }
+                
+                this.isRecording = false;
+                this.isPaused = false;
+                this.recordedChunks = [];
+                this.mediaRecorder = null;
+            }
+            
+            getFrequencyData() {
+                if (!this.analyser) return new Uint8Array(0);
+                
+                const dataArray = new Uint8Array(this.analyser.frequencyBinCount);
+                this.analyser.getByteFrequencyData(dataArray);
+                return dataArray;
+            }
+            
+            getTimeDomainData() {
+                if (!this.analyser) return new Uint8Array(0);
+                
+                const dataArray = new Uint8Array(this.analyser.fftSize);
+                this.analyser.getByteTimeDomainData(dataArray);
+                return dataArray;
+            }
+            
+            setGain(value) {
+                if (this.gainNode) {
+                    this.gainNode.gain.value = value;
+                }
+            }
+            
+            async loadBeatTrack(audioFile, isBase64 = false) {
+                if (!this.audioContext) {
+                    await this.initialize();
+                }
+                
+                let audioUrl;
+                if (isBase64) {
+                    audioUrl = audioFile;
+                } else {
+                    const blobUrl = URL.createObjectURL(audioFile);
+                    audioUrl = blobUrl;
+                }
+                
+                this.beatAudioElement = new Audio(audioUrl);
+                this.beatAudioElement.loop = true;
+                this.beatAudioElement.playbackRate = this.playbackRate;
+                
+                const source = this.audioContext.createMediaElementSource(this.beatAudioElement);
+                this.beatGainNode = this.audioContext.createGain();
+                this.beatGainNode.gain.value = 0.5;
+                
+                source.connect(this.beatGainNode);
+                this.beatGainNode.connect(this.audioContext.destination);
+                
+                this.beatSource = source;
+                
+                if (!isBase64) {
+                    this.beatAudioElement.addEventListener('loadeddata', () => {
+                        URL.revokeObjectURL(audioUrl);
+                    });
+                }
+                
+                return this.beatAudioElement;
+            }
+            
+            setBeatVolume(value) {
+                if (this.beatGainNode) {
+                    this.beatGainNode.gain.value = value;
+                }
+            }
+            
+            setPlaybackSpeed(rate) {
+                this.playbackRate = rate;
+                if (this.beatAudioElement) {
+                    this.beatAudioElement.playbackRate = rate;
+                }
+            }
+            
+            startMetronome(bpm, onTick) {
+                if (this.metronomeWorker) {
+                    this.metronomeWorker.onmessage = (e) => {
+                        if (e.data.type === 'tick') {
+                            onTick();
+                        }
+                    };
+                    this.metronomeWorker.postMessage({ command: 'start', bpm });
+                }
+            }
+            
+            stopMetronome() {
+                if (this.metronomeWorker) {
+                    this.metronomeWorker.postMessage({ command: 'stop' });
+                }
+            }
+            
+            dispose() {
+                this.cleanup();
+                
+                if (this.audioContext && this.audioContext.state !== 'closed') {
+                    this.audioContext.close();
+                }
+                
+                if (this.metronomeWorker) {
+                    this.metronomeWorker.terminate();
+                    this.metronomeWorker = null;
+                }
+                
+                this.isInitialized = false;
+            }
+        }
+        
+        // YouTube Downloader Component
+        const YouTubeDownloader = ({ onAudioReady }) => {
+            const [url, setUrl] = useState('');
+            const [isDownloading, setIsDownloading] = useState(false);
+            const [error, setError] = useState('');
+            
+            const handleDownload = async () => {
+                if (!url.trim()) {
+                    setError('Please enter a YouTube URL');
+                    return;
+                }
+                
+                setIsDownloading(true);
+                setError('');
+                
+                try {
+                    // Extract video ID from URL
+                    const videoId = extractVideoId(url);
+                    if (!videoId) {
+                        throw new Error('Invalid YouTube URL');
+                    }
+                    
+                    // Use a proxy service for audio extraction (client-side limitation)
+                    const proxyUrl = `https://www.youtube-nocookie.com/embed/${videoId}`;
+                    
+                    // Note: In production, you'd need a backend service for this
+                    // For demo, we'll simulate the download
+                    setTimeout(() => {
+                        setIsDownloading(false);
+                        setUrl('');
+                        
+                        // Create a sample audio for demonstration
+                        const simulatedAudio = new Blob([''], { type: 'audio/mp3' });
+                        simulatedAudio.name = `YouTube_Audio_${videoId}.mp3`;
+                        
+                        onAudioReady(simulatedAudio);
+                        
+                        // Show notification
+                        showNotification('Audio downloaded successfully! (Demo mode)');
+                    }, 2000);
+                    
+                } catch (err) {
+                    setError(err.message);
+                    setIsDownloading(false);
+                }
+            };
+            
+            const extractVideoId = (url) => {
+                const regex = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
+                const match = url.match(regex);
+                return match ? match[1] : null;
+            };
+            
+            const showNotification = (message) => {
+                const notification = document.createElement('div');
+                notification.className = 'fixed top-4 right-4 bg-red-600 text-white px-6 py-3 rounded-lg shadow-lg fade-in z-50';
+                notification.textContent = message;
+                document.body.appendChild(notification);
+                
+                setTimeout(() => {
+                    notification.remove();
+                }, 3000);
+            };
+            
+            return (
+                <div className="glass rounded-xl p-6">
+                    <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <Icon name="youtube" size={24} />
+                        YouTube Audio Downloader
+                    </h3>
+                    
+                    <div className="space-y-4">
+                        <div>
+                            <input
+                                type="text"
+                                value={url}
+                                onChange={(e) => setUrl(e.target.value)}
+                                placeholder="Paste YouTube URL here..."
+                                className="youtube-input"
+                                disabled={isDownloading}
+                            />
+                            {error && (
+                                <p className="text-red-400 text-sm mt-2">{error}</p>
+                            )}
+                        </div>
+                        
+                        <button
+                            onClick={handleDownload}
+                            disabled={isDownloading}
+                            className="btn-primary w-full flex items-center justify-center gap-2"
+                        >
+                            {isDownloading ? (
+                                <>
+                                    <div className="spinner w-5 h-5"></div>
+                                    Downloading...
+                                </>
+                            ) : (
+                                <>
+                                    <Icon name="download" size={20} />
+                                    Download Audio
+                                </>
+                            )}
+                        </button>
+                        
+                        <p className="text-xs opacity-60 text-center">
+                            Note: YouTube downloading requires backend service. This is a demo implementation.
+                        </p>
+                    </div>
+                </div>
+            );
+        };
+        
+        // Advanced Waveform Visualizer with Markers
+        const AdvancedWaveformVisualizer = ({ audioEngine, isRecording, audioData, duration }) => {
+            const canvasRef = useRef(null);
+            const timelineRef = useRef(null);
+            const animationRef = useRef(null);
+            const [markers, setMarkers] = useState([]);
+            const [selectedMarker, setSelectedMarker] = useState(null);
+            const [showMarkerModal, setShowMarkerModal] = useState(false);
+            const [markerNote, setMarkerNote] = useState('');
+            const [currentTime, setCurrentTime] = useState(0);
+            
+            useEffect(() => {
+                if (!audioEngine || !isRecording) {
+                    if (animationRef.current) {
+                        cancelAnimationFrame(animationRef.current);
+                    }
+                    return;
+                }
+                
+                const canvas = canvasRef.current;
+                if (!canvas) return;
+                
+                const ctx = canvas.getContext('2d');
+                canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+                canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+                ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+                
+                const draw = () => {
+                    const width = canvas.offsetWidth;
+                    const height = canvas.offsetHeight;
+                    
+                    const frequencyData = audioEngine.getFrequencyData();
+                    const waveformData = audioEngine.getTimeDomainData();
+                    
+                    // Clear with gradient background
+                    const bgGradient = ctx.createLinearGradient(0, 0, 0, height);
+                    bgGradient.addColorStop(0, 'rgba(31, 31, 31, 0.1)');
+                    bgGradient.addColorStop(1, 'rgba(17, 17, 17, 0.3)');
+                    ctx.fillStyle = bgGradient;
+                    ctx.fillRect(0, 0, width, height);
+                    
+                    // Draw frequency bars with red gradient
+                    const barWidth = width / frequencyData.length * 2;
+                    const gradient = ctx.createLinearGradient(0, height, 0, 0);
+                    gradient.addColorStop(0, 'rgba(239, 68, 68, 0.1)');
+                    gradient.addColorStop(0.5, 'rgba(239, 68, 68, 0.3)');
+                    gradient.addColorStop(1, 'rgba(220, 38, 38, 0.6)');
+                    
+                    for (let i = 0; i < frequencyData.length; i++) {
+                        const barHeight = (frequencyData[i] / 255) * height * 0.8;
+                        const x = i * barWidth;
+                        
+                        ctx.fillStyle = gradient;
+                        ctx.fillRect(x, height - barHeight, barWidth - 1, barHeight);
+                    }
+                    
+                    // Draw waveform
+                    ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    
+                    const sliceWidth = width / waveformData.length;
+                    let x = 0;
+                    
+                    for (let i = 0; i < waveformData.length; i++) {
+                        const v = waveformData[i] / 128.0;
+                        const y = v * height / 2;
+                        
+                        if (i === 0) {
+                            ctx.moveTo(x, y);
+                        } else {
+                            ctx.lineTo(x, y);
+                        }
+                        
+                        x += sliceWidth;
+                    }
+                    
+                    ctx.stroke();
+                    
+                    // Draw time grid
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                    ctx.lineWidth = 1;
+                    for (let i = 1; i < 10; i++) {
+                        const x = (width / 10) * i;
+                        ctx.beginPath();
+                        ctx.moveTo(x, 0);
+                        ctx.lineTo(x, height);
+                        ctx.stroke();
+                    }
+                    
+                    animationRef.current = requestAnimationFrame(draw);
+                };
+                
+                draw();
+                
+                return () => {
+                    if (animationRef.current) {
+                        cancelAnimationFrame(animationRef.current);
+                    }
+                };
+            }, [audioEngine, isRecording]);
+            
+            const handleTimelineClick = (e) => {
+                const rect = timelineRef.current.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const percentage = x / rect.width;
+                const time = percentage * duration;
+                
+                const newMarker = {
+                    id: Date.now(),
+                    time: time,
+                    position: percentage * 100,
+                    note: ''
+                };
+                
+                setMarkers([...markers, newMarker]);
+                setSelectedMarker(newMarker);
+                setShowMarkerModal(true);
+            };
+            
+            const updateMarkerNote = () => {
+                if (selectedMarker) {
+                    setMarkers(markers.map(m => 
+                        m.id === selectedMarker.id ? { ...m, note: markerNote } : m
+                    ));
+                    setShowMarkerModal(false);
+                    setMarkerNote('');
+                    setSelectedMarker(null);
+                }
+            };
+            
+            const deleteMarker = (id) => {
+                setMarkers(markers.filter(m => m.id !== id));
+            };
+            
+            const formatTime = (seconds) => {
+                const mins = Math.floor(seconds / 60);
+                const secs = Math.floor(seconds % 60);
+                const ms = Math.floor((seconds % 1) * 100);
+                return `${mins}:${secs.toString().padStart(2, '0')}.${ms.toString().padStart(2, '0')}`;
+            };
+            
+            return (
+                <div className="space-y-4">
+                    <div className="waveform-timeline" ref={timelineRef} onClick={handleTimelineClick}>
+                        <canvas ref={canvasRef} className="w-full h-full" />
+                        
+                        {/* Render markers */}
+                        {markers.map(marker => (
+                            <div
+                                key={marker.id}
+                                className="waveform-marker"
+                                style={{ left: `${marker.position}%` }}
+                                onDoubleClick={() => deleteMarker(marker.id)}
+                            >
+                                <div className="marker-tooltip">
+                                    <div className="font-bold">{formatTime(marker.time)}</div>
+                                    {marker.note && <div className="text-xs">{marker.note}</div>}
+                                </div>
+                            </div>
+                        ))}
+                        
+                        {/* Progress indicator */}
+                        {isRecording && (
+                            <div
+                                className="absolute top-0 h-full w-1 bg-white opacity-50"
+                                style={{ left: `${(currentTime / duration) * 100}%` }}
+                            ></div>
+                        )}
+                    </div>
+                    
+                    {/* Marker controls */}
+                    {markers.length > 0 && (
+                        <div className="glass rounded-lg p-3">
+                            <div className="flex items-center justify-between mb-2">
+                                <span className="text-sm font-medium">Markers ({markers.length})</span>
+                                <button
+                                    onClick={() => setMarkers([])}
+                                    className="text-xs text-red-400 hover:text-red-300"
+                                >
+                                    Clear All
+                                </button>
+                            </div>
+                            <div className="space-y-1 max-h-24 overflow-y-auto">
+                                {markers.map(marker => (
+                                    <div key={marker.id} className="flex items-center justify-between text-xs">
+                                        <span>{formatTime(marker.time)}</span>
+                                        {marker.note && <span className="opacity-60">{marker.note}</span>}
+                                        <button
+                                            onClick={() => deleteMarker(marker.id)}
+                                            className="text-red-400 hover:text-red-300"
+                                        >
+                                            <Icon name="x" size={14} />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    
+                    {/* Marker Note Modal */}
+                    {showMarkerModal && (
+                        <div className="fixed inset-0 modal-backdrop z-50" onClick={() => setShowMarkerModal(false)}>
+                            <div className="modal-content" onClick={e => e.stopPropagation()}>
+                                <h3 className="text-lg font-semibold mb-4">Add Marker Note</h3>
+                                <input
+                                    type="text"
+                                    value={markerNote}
+                                    onChange={(e) => setMarkerNote(e.target.value)}
+                                    placeholder="Enter note for this marker..."
+                                    className="youtube-input mb-4"
+                                    autoFocus
+                                />
+                                <div className="flex gap-2">
+                                    <button onClick={updateMarkerNote} className="btn-primary flex-1">
+                                        Save
+                                    </button>
+                                    <button onClick={() => setShowMarkerModal(false)} className="btn-secondary flex-1">
+                                        Cancel
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+        
+        // Playback Speed Control Component
+        const PlaybackSpeedControl = ({ audioEngine, beatTrack }) => {
+            const [speed, setSpeed] = useState(1.0);
+            
+            const speeds = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+            
+            const handleSpeedChange = (newSpeed) => {
+                setSpeed(newSpeed);
+                if (audioEngine) {
+                    audioEngine.setPlaybackSpeed(newSpeed);
+                }
+            };
+            
+            return (
+                <div className="speed-control">
+                    <Icon name="gauge" size={20} />
+                    <span className="text-sm font-medium">Speed:</span>
+                    <input
+                        type="range"
+                        min="0.25"
+                        max="2"
+                        step="0.25"
+                        value={speed}
+                        onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
+                        className="flex-1"
+                        disabled={!beatTrack}
+                    />
+                    <div className="speed-badge">{speed}x</div>
+                </div>
+            );
+        };
+        
+        // Recording Controls Component
+        const RecordingControls = ({ 
+            isRecording, 
+            isPaused, 
+            onStart, 
+            onPause, 
+            onResume, 
+            onStop,
+            duration 
+        }) => {
+            const formatTime = (seconds) => {
+                const mins = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            };
+            
+            return (
+                <div className="flex items-center justify-center gap-4 p-6">
+                    {!isRecording ? (
+                        <button
+                            onClick={onStart}
+                            className="btn-primary flex items-center gap-3 px-8 py-4 text-lg red-glow"
+                        >
+                            <Icon name="mic" size={24} />
+                            Start Recording
+                        </button>
+                    ) : (
+                        <>
+                            {isPaused ? (
+                                <button
+                                    onClick={onResume}
+                                    className="btn-primary flex items-center gap-2"
+                                >
+                                    <Icon name="play" size={20} />
+                                    Resume
+                                </button>
+                            ) : (
+                                <button
+                                    onClick={onPause}
+                                    className="btn-secondary flex items-center gap-2"
+                                >
+                                    <Icon name="pause" size={20} />
+                                    Pause
+                                </button>
+                            )}
+                            <button
+                                onClick={onStop}
+                                className="btn-primary flex items-center gap-2 recording-pulse"
+                                style={{ background: 'linear-gradient(135deg, #dc2626, #991b1b)' }}
+                            >
+                                <Icon name="square" size={20} />
+                                Stop
+                            </button>
+                            <div className="ml-4 text-xl font-mono text-red-400">
+                                {formatTime(duration)}
+                            </div>
+                        </>
+                    )}
+                </div>
+            );
+        };
+        
+        // Main Application Component
+        const FlowtimeStudioV3 = () => {
+            const [audioEngine] = useState(() => new AudioEngine());
+            const [isRecording, setIsRecording] = useState(false);
+            const [isPaused, setIsPaused] = useState(false);
+            const [duration, setDuration] = useState(0);
+            const [sessions, setSessions] = useState([]);
+            const [activeTab, setActiveTab] = useState('record');
+            const [settings, setSettings] = useState({
+                inputGain: 1.0,
+                beatVolume: 0.5,
+                metronomeEnabled: false,
+                metronomeBPM: 120,
+                autoSave: true
+            });
+            const [beatTrack, setBeatTrack] = useState(null);
+            const [lyrics, setLyrics] = useState('');
+            const timerRef = useRef(null);
+            
+            // Initialize
+            useEffect(() => {
+                loadSessions();
+                
+                return () => {
+                    audioEngine.dispose();
+                    if (timerRef.current) {
+                        clearInterval(timerRef.current);
+                    }
+                };
+            }, []);
+            
+            // Timer
+            useEffect(() => {
+                if (isRecording && !isPaused) {
+                    timerRef.current = setInterval(() => {
+                        setDuration(prev => prev + 1);
+                    }, 1000);
+                } else {
+                    if (timerRef.current) {
+                        clearInterval(timerRef.current);
+                    }
+                }
+                
+                return () => {
+                    if (timerRef.current) {
+                        clearInterval(timerRef.current);
+                    }
+                };
+            }, [isRecording, isPaused]);
+            
+            const loadSessions = () => {
+                try {
+                    const saved = localStorage.getItem('flowtime-sessions-v3');
+                    if (saved) {
+                        setSessions(JSON.parse(saved));
+                    }
+                } catch (error) {
+                    console.error('Failed to load sessions:', error);
+                }
+            };
+            
+            const saveSessions = (newSessions) => {
+                try {
+                    localStorage.setItem('flowtime-sessions-v3', JSON.stringify(newSessions));
+                    setSessions(newSessions);
+                } catch (error) {
+                    console.error('Failed to save sessions:', error);
+                    if (error.name === 'QuotaExceededError') {
+                        alert('Storage quota exceeded. Please export and delete some sessions.');
+                    }
+                }
+            };
+            
+            const startRecording = async () => {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ 
+                        audio: {
+                            echoCancellation: true,
+                            noiseSuppression: true,
+                            sampleRate: 48000,
+                            channelCount: 2
+                        } 
+                    });
+                    
+                    await audioEngine.startRecording(stream);
+                    
+                    if (settings.metronomeEnabled) {
+                        audioEngine.startMetronome(settings.metronomeBPM, () => {
+                            playMetronomeTick();
+                        });
+                    }
+                    
+                    if (beatTrack && audioEngine.beatAudioElement) {
+                        audioEngine.beatAudioElement.play();
+                    }
+                    
+                    setIsRecording(true);
+                    setIsPaused(false);
+                    setDuration(0);
+                } catch (error) {
+                    console.error('Failed to start recording:', error);
+                    alert('Failed to access microphone. Please ensure you have granted permission.');
+                }
+            };
+            
+            const pauseRecording = () => {
+                audioEngine.pauseRecording();
+                audioEngine.stopMetronome();
+                if (audioEngine.beatAudioElement) {
+                    audioEngine.beatAudioElement.pause();
+                }
+                setIsPaused(true);
+            };
+            
+            const resumeRecording = () => {
+                audioEngine.resumeRecording();
+                if (settings.metronomeEnabled) {
+                    audioEngine.startMetronome(settings.metronomeBPM, playMetronomeTick);
+                }
+                if (audioEngine.beatAudioElement) {
+                    audioEngine.beatAudioElement.play();
+                }
+                setIsPaused(false);
+            };
+            
+            const stopRecording = async () => {
+                const blob = await audioEngine.stopRecording();
+                
+                if (blob) {
+                    const session = {
+                        id: Date.now().toString(),
+                        name: `Session ${sessions.length + 1}`,
+                        timestamp: Date.now(),
+                        duration: duration,
+                        size: blob.size,
+                        audioData: await blobToBase64(blob),
+                        lyrics: lyrics,
+                        settings: { ...settings }
+                    };
+                    
+                    const newSessions = [...sessions, session];
+                    saveSessions(newSessions);
+                    
+                    setIsRecording(false);
+                    setIsPaused(false);
+                    setDuration(0);
+                    setLyrics('');
+                    
+                    showNotification('Recording saved successfully!');
+                }
+            };
+            
+            const playMetronomeTick = () => {
+                const oscillator = audioEngine.audioContext.createOscillator();
+                const gainNode = audioEngine.audioContext.createGain();
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioEngine.audioContext.destination);
+                
+                oscillator.frequency.value = 1000;
+                gainNode.gain.value = 0.1;
+                gainNode.gain.exponentialRampToValueAtTime(0.01, 
+                    audioEngine.audioContext.currentTime + 0.05);
+                
+                oscillator.start(audioEngine.audioContext.currentTime);
+                oscillator.stop(audioEngine.audioContext.currentTime + 0.05);
+            };
+            
+            const handleBeatUpload = async (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const validTypes = ['audio/mp3', 'audio/wav', 'audio/ogg', 'audio/webm', 'audio/mpeg'];
+                    if (!validTypes.includes(file.type)) {
+                        alert('Please upload a valid audio file');
+                        return;
+                    }
+                    
+                    try {
+                        await audioEngine.loadBeatTrack(file);
+                        setBeatTrack(file.name);
+                        showNotification('Beat track loaded successfully!');
+                    } catch (error) {
+                        console.error('Failed to load beat track:', error);
+                        alert('Failed to load beat track. Please try a different file.');
+                    }
+                }
+            };
+            
+            const handleYouTubeAudioReady = async (audioBlob) => {
+                try {
+                    await audioEngine.loadBeatTrack(audioBlob);
+                    setBeatTrack(audioBlob.name || 'YouTube Audio');
+                    showNotification('YouTube audio loaded as beat track!');
+                } catch (error) {
+                    console.error('Failed to load YouTube audio:', error);
+                }
+            };
+            
+            const blobToBase64 = (blob) => {
+                return new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => resolve(reader.result);
+                    reader.readAsDataURL(blob);
+                });
+            };
+            
+            const formatTime = (seconds) => {
+                const mins = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            };
+            
+            const showNotification = (message) => {
+                const notification = document.createElement('div');
+                notification.className = 'fixed top-4 right-4 bg-red-600 text-white px-6 py-3 rounded-lg shadow-lg fade-in z-50';
+                notification.textContent = message;
+                document.body.appendChild(notification);
+                
+                setTimeout(() => {
+                    notification.remove();
+                }, 3000);
+            };
+            
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-black via-gray-950 to-gray-900">
+                    {/* Background Effects */}
+                    <div className="fixed inset-0 overflow-hidden pointer-events-none">
+                        <div className="absolute -top-40 -right-40 w-96 h-96 bg-red-900 opacity-5 blur-3xl rounded-full"></div>
+                        <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-red-950 opacity-5 blur-3xl rounded-full"></div>
+                    </div>
+                    
+                    {/* Header */}
+                    <header className="glass sticky top-0 z-40 border-b border-red-900/20">
+                        <div className="container mx-auto px-4 py-4">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-12 h-12 bg-gradient-to-br from-red-600 to-red-900 rounded-xl flex items-center justify-center red-glow">
+                                        <Icon name="radio" size={24} color="white" />
+                                    </div>
+                                    <div>
+                                        <h1 className="text-2xl font-bold">
+                                            FlowtimeStudio <span className="text-red-500">v3.0</span>
+                                        </h1>
+                                        <p className="text-xs opacity-75">Zedsec Cyber Labs</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </header>
+                    
+                    {/* Navigation */}
+                    <div className="container mx-auto px-4 py-6">
+                        <div className="flex gap-2 mb-6">
+                            {['record', 'youtube', 'sessions', 'lyrics'].map((tab) => (
+                                <button
+                                    key={tab}
+                                    onClick={() => setActiveTab(tab)}
+                                    className={`px-6 py-3 rounded-lg font-medium capitalize transition-all ${
+                                        activeTab === tab 
+                                            ? 'bg-gradient-to-r from-red-600 to-red-800 text-white red-glow' 
+                                            : 'glass hover:bg-white/5'
+                                    }`}
+                                >
+                                    {tab}
+                                </button>
+                            ))}
+                        </div>
+                        
+                        {/* Main Content */}
+                        <div className="glass-dark rounded-2xl p-6 min-h-[600px] fade-in">
+                            {activeTab === 'record' && (
+                                <div className="space-y-6">
+                                    {/* Advanced Waveform */}
+                                    <AdvancedWaveformVisualizer 
+                                        audioEngine={audioEngine} 
+                                        isRecording={isRecording && !isPaused}
+                                        duration={duration}
+                                    />
+                                    
+                                    {/* Recording Controls */}
+                                    <RecordingControls
+                                        isRecording={isRecording}
+                                        isPaused={isPaused}
+                                        onStart={startRecording}
+                                        onPause={pauseRecording}
+                                        onResume={resumeRecording}
+                                        onStop={stopRecording}
+                                        duration={duration}
+                                    />
+                                    
+                                    {/* Controls Grid */}
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        {/* Playback Speed Control */}
+                                        <PlaybackSpeedControl 
+                                            audioEngine={audioEngine}
+                                            beatTrack={beatTrack}
+                                        />
+                                        
+                                        {/* Beat Track Upload */}
+                                        <div className="glass rounded-lg p-4">
+                                            <label className="text-sm opacity-75 block mb-2">Beat Track</label>
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="file"
+                                                    accept="audio/*"
+                                                    onChange={handleBeatUpload}
+                                                    className="hidden"
+                                                    id="beat-upload"
+                                                />
+                                                <label 
+                                                    htmlFor="beat-upload"
+                                                    className="btn-secondary text-sm py-1 px-3 cursor-pointer"
+                                                >
+                                                    {beatTrack ? 'Change' : 'Upload'}
+                                                </label>
+                                                {beatTrack && (
+                                                    <span className="text-xs truncate flex-1">{beatTrack}</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        
+                                        {/* Input Gain */}
+                                        <div className="glass rounded-lg p-4">
+                                            <label className="text-sm opacity-75 block mb-2">Input Gain</label>
+                                            <input
+                                                type="range"
+                                                min="0"
+                                                max="2"
+                                                step="0.1"
+                                                value={settings.inputGain}
+                                                onChange={(e) => {
+                                                    const value = parseFloat(e.target.value);
+                                                    setSettings(prev => ({ ...prev, inputGain: value }));
+                                                    audioEngine.setGain(value);
+                                                }}
+                                                className="w-full"
+                                            />
+                                        </div>
+                                        
+                                        {/* Metronome */}
+                                        <div className="glass rounded-lg p-4">
+                                            <label className="text-sm opacity-75 block mb-2">Metronome</label>
+                                            <div className="flex items-center gap-2">
+                                                <div 
+                                                    className={`toggle-switch ${settings.metronomeEnabled ? 'active' : ''}`}
+                                                    onClick={() => setSettings(prev => ({ 
+                                                        ...prev, 
+                                                        metronomeEnabled: !prev.metronomeEnabled 
+                                                    }))}
+                                                ></div>
+                                                <input
+                                                    type="number"
+                                                    min="60"
+                                                    max="200"
+                                                    value={settings.metronomeBPM}
+                                                    onChange={(e) => setSettings(prev => ({ 
+                                                        ...prev, 
+                                                        metronomeBPM: parseInt(e.target.value) 
+                                                    }))}
+                                                    className="w-16 px-2 py-1 bg-black/30 rounded text-center"
+                                                    disabled={!settings.metronomeEnabled}
+                                                />
+                                                <span className="text-xs opacity-75">BPM</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                            
+                            {activeTab === 'youtube' && (
+                                <div className="max-w-xl mx-auto">
+                                    <YouTubeDownloader onAudioReady={handleYouTubeAudioReady} />
+                                </div>
+                            )}
+                            
+                            {activeTab === 'sessions' && (
+                                <div>
+                                    <h2 className="text-xl font-semibold mb-4">Recording Sessions</h2>
+                                    {sessions.length === 0 ? (
+                                        <div className="text-center py-12 opacity-50">
+                                            <Icon name="music" size={48} className="mx-auto mb-4" />
+                                            <p>No sessions recorded yet</p>
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-3">
+                                            {sessions.map(session => (
+                                                <div key={session.id} className="glass rounded-lg p-4">
+                                                    <div className="flex items-center justify-between">
+                                                        <div>
+                                                            <h3 className="font-semibold">{session.name}</h3>
+                                                            <p className="text-sm opacity-60">
+                                                                {formatTime(session.duration)} • {new Date(session.timestamp).toLocaleString()}
+                                                            </p>
+                                                        </div>
+                                                        <button className="btn-secondary text-sm">
+                                                            Export
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                            
+                            {activeTab === 'lyrics' && (
+                                <div>
+                                    <h2 className="text-xl font-semibold mb-4">Lyrics Editor</h2>
+                                    <textarea
+                                        value={lyrics}
+                                        onChange={(e) => setLyrics(e.target.value)}
+                                        placeholder="Enter your lyrics here..."
+                                        className="w-full h-96 p-4 bg-black/30 rounded-lg border border-red-900/20 resize-none focus:outline-none focus:border-red-600/50"
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+        
+        // Render
+        ReactDOM.render(<FlowtimeStudioV3 />, document.getElementById('root'));
+    </script>
+</body>
+</html>
